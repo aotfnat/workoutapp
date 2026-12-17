@@ -1,4 +1,15 @@
 // app.js
+//Version 11.3
+//SOC: (1) Workout tab "Last time" block: the 🏋 emoji next to the prior
+//     set's laterality is replaced with the matching laterality icon
+//     (dumbbell for Unilateral, barbell for Bilateral — the same icons used
+//     in the Plan tab tags) via lateralityIconSVG, followed by the
+//     Bilateral/Unilateral label. (2) Added Weight now carries forward:
+//     when a set's Added Weight is saved in nextSet(), the same value is
+//     pre-filled into the NEXT set of that same exercise (or the same
+//     circuit member's next round) as long as that set has no weight of
+//     its own yet; the field stays editable, and entering/clearing a
+//     different value simply carries that new value forward instead.
 //Version 11.2.1
 //SOC: Corrections to the 11.2 review/circuit work:
 //     (1) "Restart This Set" moved OFF the live exercise card — it now
@@ -2910,6 +2921,15 @@ function nextSet() {
     // weight input is rendered for it), so skip reading a nonexistent field.
     if (!isCardioWatts) {
         ex.weights[setIdx] = parseFloat(document.getElementById('weight-input')?.value) || 0;
+
+        // Carry the entered Added Weight forward to this exercise's next
+        // set (next round, for a circuit member) so it doesn't have to be
+        // retyped every set. Only fills a set that has no weight of its
+        // own yet, and the field stays editable when that set comes up.
+        const nextIdx = setIdx + 1;
+        if (ex.weights[setIdx] > 0 && nextIdx < ex.weights.length && !ex.weights[nextIdx]) {
+            ex.weights[nextIdx] = ex.weights[setIdx];
+        }
     }
 
     // For count-up isotonic exercises (reps/meters), record elapsed time now
@@ -3420,7 +3440,7 @@ function renderExercise() {
                    ${prev.weight !== null ? ` · Added: ${prev.weight} ${prev.weightUnit}` : ''}
                    ${prev.accomplished !== null ? ` · Logged: ${prev.accomplished} ${prev.accomplishedLabel}` : ''}
                    ${prev.setTimeSec !== null ? ` · Time: ${formatTime(prev.setTimeSec)}` : ''}
-                   ${prev.isCardioWatts ? ' · ⚡ Watts-based' : ` · ${prev.laterality === 'unilateral' ? '🏋 Unilateral' : '🏋 Bilateral'}`}
+                   ${prev.isCardioWatts ? ' · ⚡ Watts-based' : ` · ${lateralityIconSVG({ laterality: prev.laterality })} ${prev.laterality === 'unilateral' ? 'Unilateral' : 'Bilateral'}`}
                </span>
            </div>`
         : `<div class="prev-accomplishment prev-none">No previous data for this set</div>`;

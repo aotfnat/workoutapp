@@ -1,8 +1,10 @@
 // service-worker.js
+// Version 11.3 — Cache bump to pick up app.js (laterality icon in the
+// "Last time" block, Added Weight carry-forward between sets)
 // Version 11.2.1 — Cache bump to pick up app.js (restart-from-review,
 // cancel-from-review, superset-member library search)
 
-const CACHE_NAME = 'fitness-app-v11.2.1';
+const CACHE_NAME = 'fitness-app-v11.3';
 
 const BASE = self.location.pathname.replace(/\/service-worker\.js$/, '');
 const urlsToCache = [
