@@ -1,4 +1,12 @@
 // app.js
+//Version 11.5
+//SOC: Everything is now keyed to the device's LOCAL day instead of UTC.
+//     Calendar workout dots were grouped by the UTC date of each log's
+//     timestamp (log.date.slice(0, 10)), so evening workouts landed on the
+//     next day; they now use localDateStr(). The CSV export filenames
+//     (plan, progress, custom library) also use the local date. Logged
+//     timestamps themselves are unchanged (still stored as an absolute ISO
+//     instant, and displayed in local time everywhere else).
 //Version 11.4
 //SOC: (1) Settings → Custom Exercise Library now has Export/Import CSV
 //     backup buttons (exportCustomLibraryCSV / importCustomLibraryCSV).
@@ -598,6 +606,14 @@ function deleteCurrentProgram() {
 let calendarYear  = new Date().getFullYear();
 let calendarMonth = new Date().getMonth();
 
+// Local (device time zone) calendar day as YYYY-MM-DD. Never use
+// toISOString().slice(0, 10) for a day key — that's the UTC date.
+function localDateStr(d) {
+    const dt = (d instanceof Date) ? d : new Date(d);
+    if (isNaN(dt.getTime())) return null;
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 function loadCalendar() {
     renderCalendar(calendarYear, calendarMonth);
     loadAppVersion();
@@ -633,7 +649,7 @@ function renderCalendar(year, month) {
     const container = document.getElementById('calendar-view');
 
     const workedDays = new Set(
-        progressLogs.map(log => log.date ? log.date.slice(0, 10) : null).filter(Boolean)
+        progressLogs.map(log => log.date ? localDateStr(log.date) : null).filter(Boolean)
     );
 
     const today      = new Date();
@@ -3836,7 +3852,7 @@ function exportPlanCSV() {
         });
     });
     const csvContent = rows.join('\n');
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = localDateStr(new Date());
     triggerCSVDownload(csvContent, `workout-plan-${dateStr}.csv`);
 }
 
@@ -4270,7 +4286,7 @@ function exportProgressCSV() {
         }
     });
     const csvContent = rows.join('\n');
-    const dateStr  = new Date().toISOString().slice(0, 10);
+    const dateStr  = localDateStr(new Date());
     triggerCSVDownload(csvContent, `progress-log-${dateStr}.csv`);
 }
 
@@ -5209,7 +5225,7 @@ function exportCustomLibraryCSV() {
             csvEscape(e.notes || '')
         ].join(','));
     });
-    const dateStr = new Date().toISOString().slice(0, 10);
+    const dateStr = localDateStr(new Date());
     triggerCSVDownload(rows.join('\n'), `custom-library-${dateStr}.csv`);
 }
 

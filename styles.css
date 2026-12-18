@@ -1,5 +1,11 @@
 /* ── styles.css ── iPhone-optimised PWA ──────────────────────────── */
-/* Version 11.4; SOC: (1) Plan tab zoom disabled (touch-action: pan-x pan-y
+/* Version 11.5; SOC: Removed the Plan tab's landscape side-to-side wobble:
+   .plan-header used fixed -16px side margins but landscape tab padding is
+   14px, so it overhung the viewport by 2px per side — added a landscape
+   override matching .tab-content h2, plus overflow-x: hidden /
+   overscroll-behavior-x: none on .content-area and minmax(0, 1fr) on
+   #weekly-plan as guards against any future horizontal overflow.
+Version 11.4; SOC: (1) Plan tab zoom disabled (touch-action: pan-x pan-y
    on #plan-section and the exercise modal; plan inputs/selects bumped to
    16px so iOS doesn't auto-zoom on focus). (2) Larger .collapse-chevron
    expand/collapse button on workout cards. (3) .settings-form .backup-btn
@@ -34,6 +40,8 @@ body {
 /* ── Scrollable content area ────────────────────────────────────── */
 .content-area {
     flex: 1;
+    overflow-x: hidden;            /* never scroll sideways */
+    overscroll-behavior-x: none;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
     padding-bottom: calc(16px + env(safe-area-inset-bottom));
@@ -71,7 +79,7 @@ body {
     /* Always a single column, regardless of orientation or viewport width —
        auto-fit previously packed 2-3 narrower columns on wide/zoomed-out
        screens; workout cards should instead span the full width and stack. */
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
     margin-bottom: 16px;
 }
@@ -1366,6 +1374,7 @@ body:has(#workout-section.active) #floating-menu-btn {
 
     .tab-content { padding: 10px 14px; }
     .tab-content h2 { margin: -10px -14px 12px; padding: 10px 14px 8px; }
+    .plan-header { margin: -10px -14px 12px; padding: 10px 14px 8px; }
 
     /* Drawer: cap height and scroll so all items are reachable in landscape */
     #menu-drawer {
