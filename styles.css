@@ -1,4 +1,10 @@
 /* ── styles.css ── iPhone-optimised PWA ──────────────────────────── */
+/* Version 11.4; SOC: (1) Plan tab zoom disabled (touch-action: pan-x pan-y
+   on #plan-section and the exercise modal; plan inputs/selects bumped to
+   16px so iOS doesn't auto-zoom on focus). (2) Larger .collapse-chevron
+   expand/collapse button on workout cards. (3) .settings-form .backup-btn
+   colours so the Custom Library Export/Import buttons keep the indigo/orange
+   backup styling inside the Settings form. */
 /* Version 11.2.1; SOC: no new selectors needed — .restart-set-btn (added in
    11.2) is now used on the review-mode card instead of the live card, and
    .ex-lib-results/.ex-lib-result-btn (existing, from the main exercise
@@ -1101,11 +1107,20 @@ body:has(#workout-section.active) #floating-menu-btn {
     -webkit-user-select: none;
 }
 .collapse-chevron {
-    font-size: 10px;
-    color: #aeaeb2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    margin: -6px -4px -6px 0;   /* bigger tap target without growing the header */
+    font-size: 18px;
+    color: #636366;
+    background: #f2f2f7;
+    border-radius: 10px;
     flex-shrink: 0;
-    padding-left: 2px;
+    -webkit-tap-highlight-color: transparent;
 }
+.collapse-chevron:active { background: #e5e5ea; }
 .card-body {
     margin-top: 8px;
 }
@@ -2176,3 +2191,21 @@ body:has(#workout-section.active) #floating-menu-btn {
     border-radius: 10px;
     text-align: center;
 }
+
+
+/* ── Plan tab: no pinch / double-tap zoom ────────────────────────── */
+#plan-section,
+#ex-modal,
+#ex-modal-overlay {
+    touch-action: pan-x pan-y;
+}
+/* iOS auto-zooms on focus for form controls under 16px */
+.workout-name-input,
+.ex-form-select,
+.plan-program-select {
+    font-size: 16px;
+}
+
+/* ── Backup buttons inside the Settings form (Custom Library) ────── */
+.settings-form .backup-btn.export-btn { background: #5e5ce6; }
+.settings-form .backup-btn.import-btn { background: #ff9f0a; }

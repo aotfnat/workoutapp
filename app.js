@@ -1,4 +1,15 @@
 // app.js
+//Version 11.4
+//SOC: (1) Settings → Custom Exercise Library now has Export/Import CSV
+//     backup buttons (exportCustomLibraryCSV / importCustomLibraryCSV).
+//     Import MERGES into the existing custom library (same name,
+//     case-insensitive, is replaced; everything else is kept) and uses a
+//     quote-aware multi-line CSV parser (parseCSVRecords) since notes can
+//     contain line breaks. (2) Plan tab: expanding a workout now collapses
+//     any other expanded workout (toggleCard / addWorkout); the expand
+//     chevron is a larger tap target; swipe-to-delete is disabled while a
+//     workout card is expanded (initSwipeToDelete); pinch/double-tap zoom
+//     is disabled on the Plan tab (styles.css, touch-action).
 //Version 11.3
 //SOC: (1) Workout tab "Last time" block: the 🏋 emoji next to the prior
 //     set's laterality is replaced with the matching laterality icon
@@ -858,9 +869,14 @@ function initSwipeToDelete() {
         const wrapper = card.closest('.swipe-wrapper');
         let startX = 0, startY = 0, currentX = 0;
         let swiping = false;
+        // Swipe-to-delete is disabled while this workout is expanded (the
+        // expanded body has its own drag/scroll gestures); armed per touch.
+        let armed = false;
         const threshold = 80;
 
         card.addEventListener('touchstart', e => {
+            armed = !card.classList.contains('expanded');
+            if (!armed) { swiping = false; return; }
             // If this touch is (or becomes) an exercise reorder drag, don't
             // arm the card swipe at all.
             if (exerciseReorderTouchActive) { swiping = false; return; }
@@ -876,6 +892,7 @@ function initSwipeToDelete() {
             // is in progress — never let the card's own swipe-to-delete
             // logic engage on top of it, even if it was armed a moment
             // earlier from stale start coordinates.
+            if (!armed) return;
             if (exerciseReorderTouchActive) { swiping = false; return; }
             const dx = e.touches[0].clientX - startX;
             const dy = e.touches[0].clientY - startY;
@@ -891,6 +908,7 @@ function initSwipeToDelete() {
         }, { passive: false });
 
         card.addEventListener('touchend', () => {
+            if (!armed) return;
             if (exerciseReorderTouchActive) return;
             card.style.transition = 'transform 0.25s ease';
             if (currentX < -threshold) {
@@ -929,6 +947,8 @@ function toggleCard(wIdx, event) {
     if (expandedCards.has(wIdx)) {
         expandedCards.delete(wIdx);
     } else {
+        // Accordion: only one workout is expanded at a time
+        expandedCards.clear();
         expandedCards.add(wIdx);
     }
     loadPlan();
@@ -948,6 +968,7 @@ function addWorkout() {
     const name = prompt('Workout name (e.g. "Push Day", "Cardio"):')?.trim();
     if (!name) return;
     workoutPlan.push({ name, exercises: [] });
+    expandedCards.clear();   // accordion: the new workout is the only one expanded
     expandedCards.add(workoutPlan.length - 1);
     savePlan(); loadPlan();
 }
@@ -5163,6 +5184,124 @@ function saveCustomLibraryFromSettings() {
     document.getElementById('cl-notes').value = '';
     alert(`✅ "${name}" added to your custom library!`);
     renderCustomLibraryList();
+}
+
+// ── CUSTOM EXERCISE LIBRARY BACKUP & RESTORE ─────────────────────
+const LIBRARY_CSV_HEADER = 'name,category,type,inputMode,bodyWeightPct,heightPct,distanceM,unit,notes';
+
+function exportCustomLibraryCSV() {
+    const custom = (typeof loadCustomExercises === 'function') ? loadCustomExercises() : [];
+    if (custom.length === 0) {
+        alert('Nothing to export — your custom library is empty.');
+        return;
+    }
+    const rows = [LIBRARY_CSV_HEADER];
+    custom.forEach(e => {
+        rows.push([
+            csvEscape(e.name),
+            csvEscape(e.category || 'custom'),
+            csvEscape(e.type || 'isotonic'),
+            csvEscape(e.inputMode || ''),
+            csvEscape(e.bodyWeightPct ?? 0),
+            csvEscape(e.heightPct ?? ''),
+            csvEscape(e.distanceM ?? ''),
+            csvEscape(e.unit || 'reps'),
+            csvEscape(e.notes || '')
+        ].join(','));
+    });
+    const dateStr = new Date().toISOString().slice(0, 10);
+    triggerCSVDownload(rows.join('\n'), `custom-library-${dateStr}.csv`);
+}
+
+// Quote-aware CSV parser that returns an array of records (arrays of
+// fields). Unlike the per-line parseCSVLine used by the other imports, it
+// handles quoted fields that contain line breaks (custom exercise notes).
+function parseCSVRecords(text) {
+    const records = [];
+    let row = [], cur = '', inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (inQuotes) {
+            if (ch === '"' && next === '"') { cur += '"'; i++; }
+            else if (ch === '"')            { inQuotes = false; }
+            else                            { cur += ch; }
+        } else if (ch === '"') {
+            inQuotes = true;
+        } else if (ch === ',') {
+            row.push(cur); cur = '';
+        } else if (ch === '\n' || ch === '\r') {
+            if (ch === '\r' && next === '\n') i++;
+            row.push(cur); cur = '';
+            if (row.some(f => f.trim() !== '')) records.push(row);
+            row = [];
+        } else {
+            cur += ch;
+        }
+    }
+    row.push(cur);
+    if (row.some(f => f.trim() !== '')) records.push(row);
+    return records;
+}
+
+// Imports MERGE into the existing custom library: an entry whose name
+// matches an existing one (case-insensitive) replaces it; all other
+// existing entries are left untouched.
+function importCustomLibraryCSV(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    event.target.value = '';
+    const reader = new FileReader();
+    reader.onload = function(e) {
+        try {
+            const text = String(e.target.result || '').replace(/^\uFEFF/, '');
+            const records = parseCSVRecords(text);
+            if (records.length < 2) { alert('Import failed: empty file.'); return; }
+            const header = records[0].map(h => h.trim().toLowerCase());
+            if (header[0] !== 'name' || !header.includes('bodyweightpct')) {
+                alert('Import failed: unexpected header.\nExpected: ' + LIBRARY_CSV_HEADER);
+                return;
+            }
+            const col = key => header.indexOf(key);
+            const get = (r, key) => { const i = col(key); return i >= 0 ? (r[i] ?? '').trim() : ''; };
+            const num = (s) => { const n = parseFloat(s); return isNaN(n) ? null : n; };
+
+            const validCats  = ['upper', 'lower', 'core', 'cardio', 'full', 'mobility', 'custom'];
+            const validTypes = ['isotonic', 'isometric', 'cardio'];
+            const entries = [];
+            records.slice(1).forEach(r => {
+                const name = get(r, 'name');
+                if (!name) return;
+                const type = validTypes.includes(get(r, 'type')) ? get(r, 'type') : 'isotonic';
+                const cat  = validCats.includes(get(r, 'category')) ? get(r, 'category') : 'custom';
+                const bw   = num(get(r, 'bodyweightpct'));
+                const entry = {
+                    name, category: cat, type,
+                    bodyWeightPct: bw === null ? 0 : Math.min(Math.max(bw, 0), 1),
+                    heightPct: num(get(r, 'heightpct')),
+                    distanceM: num(get(r, 'distancem')),
+                    unit: get(r, 'unit') || 'reps',
+                    notes: get(r, 'notes') || 'Custom exercise'
+                };
+                if (type === 'cardio') entry.inputMode = get(r, 'inputmode') === 'weight' ? 'weight' : 'watts';
+                entries.push(entry);
+            });
+            if (entries.length === 0) { alert('Import failed: no exercises found.'); return; }
+
+            const existing = loadCustomExercises().map(x => x.name.toLowerCase());
+            const overwrites = entries.filter(x => existing.includes(x.name.toLowerCase())).length;
+            const msg = `Import ${entries.length} custom exercise(s)?` +
+                (overwrites > 0 ? `\n${overwrites} with the same name will be replaced.` : '') +
+                `\nYour other custom exercises will be kept.`;
+            if (existing.length > 0 && !confirm(msg)) return;
+
+            entries.forEach(x => libraryAddCustom(x));
+            renderCustomLibraryList();
+            alert(`✅ Imported ${entries.length} custom exercise(s).`);
+        } catch (err) {
+            alert('Import failed: ' + err.message);
+        }
+    };
+    reader.readAsText(file);
 }
 
 function updateSettingsWeightLabel() {

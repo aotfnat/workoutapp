@@ -1,4 +1,8 @@
 <!-- index.html Workout App -->
+<!-- Version 11.4, SOC: Added Export/Import CSV buttons (.backup-row) and a
+     hidden file input (#library-import-input) under the Custom Exercise
+     Library list in Settings, wired to exportCustomLibraryCSV() /
+     importCustomLibraryCSV() in app.js. -->
 <!-- Version 10.8, SOC: Added a "Keep Screen Awake" checkbox to the
      Settings tab (#keep-screen-awake), backed by the Screen Wake Lock
      API in app.js. Also added a hint line (#keep-screen-awake-hint)
@@ -209,6 +213,11 @@
                     <button onclick="saveCustomLibraryFromSettings()" style="background:#ff9f0a;margin-top:4px;">★ Save to Library</button>
                 </div>
                 <div id="custom-library-list" style="margin-top:12px;"></div>
+                <div class="backup-row">
+                    <button class="backup-btn export-btn" onclick="exportCustomLibraryCSV()">📤 Export Library</button>
+                    <button class="backup-btn import-btn" onclick="document.getElementById('library-import-input').click()">📥 Import Library</button>
+                </div>
+                <input type="file" id="library-import-input" accept=".csv" style="display:none" onchange="importCustomLibraryCSV(event)">
             </div>
         </div>
     </main>
