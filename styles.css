@@ -1,5 +1,9 @@
 /* ── styles.css ── iPhone-optimised PWA ──────────────────────────── */
-/* Version 11.6; SOC: Added .prog-chart-note (small caption under the
+/* Version 11.7; SOC: App-wide: no pinch/double-tap zoom and no sideways
+   scrolling on any tab (touch-action: pan-y on html/body/#app, overflow-x
+   hidden + overscroll-behavior-x none on html/body). Added the floating
+   .progress-top-btn for the Progress tab.
+Version 11.6; SOC: Added .prog-chart-note (small caption under the
    Progress group chart, hidden when empty).
 Version 11.5; SOC: Removed the Plan tab's landscape side-to-side wobble:
    .plan-header used fixed -16px side margins but landscape tab padding is
@@ -20,6 +24,18 @@ Version 11.4; SOC: (1) Plan tab zoom disabled (touch-action: pan-x pan-y
 
 /* ── Reset & base ──────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
+
+/* No sideways scrolling and no pinch / double-tap zoom anywhere. touch-action
+   is intersected down the tree, so this covers every tab and modal while
+   still allowing vertical scrolling (the drag handles' touch-action: none
+   and the swipe-to-delete touch handlers are unaffected). */
+html, body {
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+}
+html, body, #app {
+    touch-action: pan-y;
+}
 
 body {
     margin: 0;
@@ -2229,3 +2245,29 @@ body:has(#workout-section.active) #floating-menu-btn {
     padding: 0 14px 10px;
 }
 .prog-chart-note:empty { display: none; }
+
+/* ── Progress tab: floating "Top" button (upper right) ───────────── */
+.progress-top-btn {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 10px);
+    right: calc(env(safe-area-inset-right, 0px) + 12px);
+    z-index: 150;
+    margin: 0;
+    padding: 8px 14px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #fff;
+    background: rgba(28, 28, 30, 0.88);
+    border: none;
+    border-radius: 18px;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+    opacity: 0;
+    transform: translateY(-8px);
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+}
+.progress-top-btn.show {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+}

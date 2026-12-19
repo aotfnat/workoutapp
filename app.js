@@ -1,4 +1,14 @@
 // app.js
+//Version 11.7
+//SOC: (1) Progress tab: a floating "↑ Top" button appears in the upper
+//     right once the charts have scrolled out of view, and smooth-scrolls
+//     the content area back to the top (updateProgressTopButton /
+//     scrollProgressToTop). (2) App-wide: pinch / double-tap zoom and
+//     sideways scrolling are disabled on every tab — viewport meta,
+//     touch-action: pan-y and overflow-x: hidden (index.html / styles.css),
+//     plus preventDefault on the iOS gesturestart/gesturechange/gestureend
+//     events (initNoZoomGuards) since iOS Safari ignores user-scalable=no
+//     for pinch gestures.
 //Version 11.6
 //SOC: (1) In-app update now applies immediately: checkForUpdate() used to
 //     wait for a "waiting" service worker that never exists (our SW
@@ -500,7 +510,7 @@ function switchTab(tabId) {
     if (tabId === 'calendar') loadCalendar();
     if (tabId === 'plan')     loadPlan();
     if (tabId === 'workout')  resumeWorkoutTab();
-    if (tabId === 'progress') loadProgress();
+    if (tabId === 'progress') { loadProgress(); requestAnimationFrame(updateProgressTopButton); }
     if (tabId === 'settings') loadSettings();
 }
 
@@ -5556,7 +5566,45 @@ function saveSettings() {
 }
 
 // ── BOOT ─────────────────────────────────────────────────────────
+// ── Progress tab "Top" button ────────────────────────────────────
+// Shown once the charts block has scrolled completely out of view, so a
+// long session log (or a tap-through from a chart tooltip) is one tap away
+// from the top again.
+function updateProgressTopButton() {
+    const btn    = document.getElementById('progress-top-btn');
+    const area   = document.querySelector('.content-area');
+    const charts = document.getElementById('progress-charts-container');
+    if (!btn || !area || !charts) return;
+    const pastGraphs = charts.getBoundingClientRect().bottom < area.getBoundingClientRect().top + 40;
+    btn.classList.toggle('show', currentTab === 'progress' && pastGraphs);
+}
+
+function scrollProgressToTop() {
+    document.querySelector('.content-area')?.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function initProgressTopButton() {
+    const area = document.querySelector('.content-area');
+    if (!area) return;
+    let ticking = false;
+    area.addEventListener('scroll', () => {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(() => { ticking = false; updateProgressTopButton(); });
+    }, { passive: true });
+}
+
+// iOS Safari ignores user-scalable=no for pinch gestures; cancelling its
+// proprietary gesture events is what actually blocks pinch zoom there.
+function initNoZoomGuards() {
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(type =>
+        document.addEventListener(type, e => e.preventDefault(), { passive: false })
+    );
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+    initProgressTopButton();
+    initNoZoomGuards();
     // Check for an interrupted workout before rendering any tab
     const wasRestored = restoreInProgressWorkout();
 

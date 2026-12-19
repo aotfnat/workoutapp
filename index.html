@@ -1,4 +1,7 @@
 <!-- index.html Workout App -->
+<!-- Version 11.7, SOC: Viewport meta now locks scale (maximum-scale=1,
+     user-scalable=no) so no tab can be pinch/double-tap/focus zoomed; added
+     the floating #progress-top-btn to the Progress tab. -->
 <!-- Version 11.6, SOC: Added the Primary Muscle Group select (#cl-muscle,
      filled by populateMuscleSelect in app.js) to the Settings custom
      exercise form. -->
@@ -15,7 +18,7 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title>Fitness App PWA</title>
 
     <link rel="stylesheet" href="./styles.css">
@@ -117,6 +120,8 @@
             <div id="progress-charts-container"></div>
             <!-- Session log -->
             <div id="progress-log"></div>
+            <!-- Floating "back to top" button (shown once scrolled past the charts) -->
+            <button id="progress-top-btn" class="progress-top-btn" onclick="scrollProgressToTop()" aria-label="Scroll to top">↑ Top</button>
         </div>
 
         <!-- Settings -->
