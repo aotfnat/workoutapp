@@ -1,4 +1,8 @@
 // service-worker.js
+// Version 11.6 — Cache bump to pick up app.js, index.html and exercise-library.js
+// (instant in-app update reload, Progress group charts, custom-exercise muscle
+// field). Install now fetches app files with cache: 'reload' so the new cache
+// never snapshots stale copies from the browser's HTTP cache.
 // Version 11.5 — Cache bump to pick up app.js and styles.css (local-day
 // calendar/filenames, Plan tab landscape side-scroll fix)
 // Version 11.4 — Cache bump to pick up app.js, index.html and styles.css
@@ -8,7 +12,7 @@
 // Version 11.2.1 — Cache bump to pick up app.js (restart-from-review,
 // cancel-from-review, superset-member library search)
 
-const CACHE_NAME = 'fitness-app-v11.5';
+const CACHE_NAME = 'fitness-app-v11.6';
 
 const BASE = self.location.pathname.replace(/\/service-worker\.js$/, '');
 const urlsToCache = [
@@ -22,9 +26,12 @@ const urlsToCache = [
 
 // ── Install: cache all app files ─────────────────────────────────
 self.addEventListener('install', event => {
+    // cache: 'reload' bypasses the browser's HTTP cache (GitHub Pages sends
+    // max-age=600), so a fresh install can never snapshot stale copies of the
+    // app files into the new cache.
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then(cache => cache.addAll(urlsToCache))
+            .then(cache => cache.addAll(urlsToCache.map(u => new Request(u, { cache: 'reload' }))))
     );
     // Don't wait for old SW to finish — take over immediately on update
     self.skipWaiting();

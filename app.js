@@ -1,4 +1,21 @@
 // app.js
+//Version 11.6
+//SOC: (1) In-app update now applies immediately: checkForUpdate() used to
+//     wait for a "waiting" service worker that never exists (our SW
+//     skipWaiting()s on install), so it passed null to activateWaitingSW and
+//     never reloaded — the new files only took effect after the app was
+//     fully closed and reopened. A single boot-time controllerchange
+//     listener now reloads the page into the new version when the user taps
+//     Check for App Update (deferred until the workout is finished if one is
+//     in progress). (2) Progress tab: the first chart's selector gains Body
+//     Region (upper/legs/core/cardio…) and Primary Muscle Group (chest,
+//     shoulders, biceps, quads, calves…) groupings alongside the existing
+//     All / per-workout options; group totals are summed from each logged
+//     Work-phase exercise's library region/muscle (isometric holds are
+//     excluded from Work/Power, same as workout totals). (3) Settings →
+//     Custom Exercise Library: custom exercises get a Primary Muscle field
+//     (add form, editable Category/Muscle per entry, and a muscle column in
+//     the CSV export/import).
 //Version 11.5
 //SOC: Everything is now keyed to the device's LOCAL day instead of UTC.
 //     Calendar workout dots were grouped by the UTC date of each log's
@@ -4048,6 +4065,41 @@ function setUpdateStatus(msg, isError = false) {
     el.style.color = isError ? '#ff453a' : '#30d158';
 }
 
+// State for applying an update without the user having to close the app.
+// Our service worker calls skipWaiting() on install and clients.claim() on
+// activate, so a new version takes control of the page on its own — but the
+// page itself is still running the OLD app.js in memory until it reloads.
+// A single global 'controllerchange' listener (registered once, at boot —
+// not per tap) is what triggers that reload.
+let updateRequestedByUser = false;   // user tapped "Check for App Update"
+let updateReadyToApply    = false;   // new SW is in control; page still runs old code
+let updateReloading       = false;
+// False on the very first install (clients.claim() fires controllerchange
+// then too, and that is not an update).
+let hadSWController = ('serviceWorker' in navigator) && !!navigator.serviceWorker.controller;
+
+function applyAppUpdate() {
+    if (updateReloading) return;
+    // Reloading mid-workout would drop the running timers — hold off.
+    if (workoutInProgress) {
+        updateReadyToApply = true;
+        setUpdateStatus('Update installed — it will apply once your workout is finished. Tap "Check for App Update" then.');
+        return;
+    }
+    updateReloading = true;
+    setUpdateStatus('Update ready — reloading…');
+    window.location.reload();
+}
+
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!hadSWController) { hadSWController = true; return; }
+        updateReadyToApply = true;
+        if (updateRequestedByUser) applyAppUpdate();
+        else setUpdateStatus('Update installed — tap "Check for App Update" to apply it.');
+    });
+}
+
 function checkForUpdate() {
     if (!('serviceWorker' in navigator)) {
         setUpdateStatus('Service workers not supported in this browser.', true);
@@ -4057,31 +4109,38 @@ function checkForUpdate() {
         setUpdateStatus('Service worker not registered yet — try again.', true);
         return;
     }
+    updateRequestedByUser = true;
+    // An update already took control earlier (e.g. found in the background):
+    // just reload into it.
+    if (updateReadyToApply) { applyAppUpdate(); return; }
+
     setUpdateStatus('Checking for update…');
     swRegistration.update().then(() => {
         const waiting    = swRegistration.waiting;
         const installing = swRegistration.installing;
         if (waiting) {
-            activateWaitingSW(waiting);
+            // Safety net for a worker that is parked instead of skipping
+            // waiting itself; controllerchange then reloads the page.
+            setUpdateStatus('Installing update…');
+            waiting.postMessage({ action: 'skipWaiting' });
         } else if (installing) {
             setUpdateStatus('Downloading update…');
             installing.addEventListener('statechange', () => {
-                if (installing.state === 'installed') activateWaitingSW(swRegistration.waiting);
+                if (installing.state === 'redundant') {
+                    updateRequestedByUser = false;
+                    setUpdateStatus('Update failed to install — check your connection and try again.', true);
+                }
             });
-        } else {
+            // On success the worker activates and claims this page, which
+            // fires controllerchange → applyAppUpdate() above.
+        } else if (!updateReadyToApply) {
+            updateRequestedByUser = false;
             setUpdateStatus('✓ Already up to date.');
             setTimeout(() => setUpdateStatus(''), 3000);
         }
-    }).catch(err => setUpdateStatus('Update check failed: ' + err.message, true));
-}
-
-function activateWaitingSW(sw) {
-    if (!sw) return;
-    setUpdateStatus('Installing update…');
-    sw.postMessage({ action: 'skipWaiting' });
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-        setUpdateStatus('Update ready — reloading…');
-        window.location.reload();
+    }).catch(err => {
+        updateRequestedByUser = false;
+        setUpdateStatus('Update check failed: ' + err.message, true);
     });
 }
 
@@ -4684,16 +4743,27 @@ function renderProgressCharts() {
     })();
 
     const woSel  = document.getElementById('prog-workout-select')?.value  || '__total__';
+    const groupScan = scanProgressGroups();
+    const optSel = v => (v === woSel ? 'selected' : '');
+    const regionOpts = BODY_REGIONS.filter(r => groupScan.regions.has(r.key))
+        .map(r => ({ value: 'region:' + r.key, label: r.label }))
+        .concat(groupScan.noRegion ? [{ value: 'region:none', label: 'Unassigned (not in library)' }] : []);
+    const muscleOpts = MUSCLE_GROUPS.filter(m => groupScan.muscles.has(m.key))
+        .map(m => ({ value: 'muscle:' + m.key, label: m.label }))
+        .concat(groupScan.noMuscle ? [{ value: 'muscle:none', label: 'Unassigned (no muscle set)' }] : []);
+    const optGroupHtml = (label, opts) => opts.length === 0 ? '' :
+        `<optgroup label="${label}">${opts.map(o => `<option value="${escHtml(o.value)}" ${optSel(o.value)}>${escHtml(o.label)}</option>`).join('')}</optgroup>`;
     const exSel  = document.getElementById('prog-exercise-select')?.value || lastExName;
 
     container.innerHTML = `
         <div class="prog-chart-block">
             <div class="prog-chart-header">
-                <span class="prog-chart-title">📊 Workout: Work &amp; Power over Time</span>
+                <span class="prog-chart-title">📊 Group: Work &amp; Power over Time</span>
                 <select id="prog-workout-select" class="prog-select" onchange="onProgWorkoutSelectChange()">
-                    <option value="__total__" ${woSel === '__total__' ? 'selected' : ''}>All Workouts (Total)</option>
-                    ${workoutNames.map(n => `<option value="${escHtml(n)}" ${n === woSel ? 'selected' : ''}>${escHtml(n)}</option>`).join('')}
-                    ${workoutNames.length === 0 ? '<option disabled>No workouts logged</option>' : ''}
+                    <option value="__total__" ${optSel('__total__')}>All Workouts (Total)</option>
+                    ${optGroupHtml('Workouts', workoutNames.map(n => ({ value: 'wo:' + n, label: n })))}
+                    ${optGroupHtml('Body Region', regionOpts)}
+                    ${optGroupHtml('Muscle Group', muscleOpts)}
                 </select>
             </div>
             <div class="prog-chart-wrap">
@@ -4701,6 +4771,7 @@ function renderProgressCharts() {
                 <button id="chart-workout-nav-back" class="prog-chart-nav-btn prog-chart-nav-left" onclick="progWorkoutChartNav(1)" style="display:none;" title="Older sessions">‹</button>
                 <button id="chart-workout-nav-fwd"  class="prog-chart-nav-btn prog-chart-nav-right" onclick="progWorkoutChartNav(-1)" style="display:none;" title="Newer sessions">›</button>
             </div>
+            <div id="chart-workout-note" class="prog-chart-note"></div>
         </div>
         <div class="prog-chart-block">
             <div class="prog-chart-header">
@@ -4723,21 +4794,83 @@ function renderProgressCharts() {
     renderExerciseChart(exSel);
 }
 
-function renderWorkoutChart(workoutName) {
+// ── Progress chart groupings (body region / primary muscle) ──────────
+// Logged exercises don't store a region or muscle, so each one is resolved
+// by name against the combined library (built-in + custom) at render time.
+// Only Work-phase exercises count, matching the workout totals.
+function groupsForExercise(name, cache) {
+    if (cache.has(name)) return cache.get(name);
+    const g = (typeof libraryGroupsOf === 'function') ? libraryGroupsOf(name) : { region: null, muscle: null };
+    cache.set(name, g);
+    return g;
+}
+
+// Which regions / muscles actually appear in the logs (drives the selector).
+function scanProgressGroups() {
+    const cache = new Map();
+    const out = { regions: new Set(), muscles: new Set(), noRegion: false, noMuscle: false };
+    progressLogs.forEach(log => (log.exercises || []).forEach(ex => {
+        if ((ex.phase || 'work') !== 'work') return;
+        const g = groupsForExercise(ex.name, cache);
+        if (g.region) out.regions.add(g.region); else out.noRegion = true;
+        if (g.muscle) out.muscles.add(g.muscle); else out.noMuscle = true;
+    }));
+    return out;
+}
+
+// One data point per logged session that included at least one matching
+// non-isometric Work exercise: Work = sum of those exercises' work, Power =
+// mean of their average powers (same convention as the workout totals).
+// Isometric holds have Tension Load rather than Work/Power, so they're left
+// out (flagged via skippedIso so the chart can say so).
+function buildGroupChartData(kind, key) {
+    const cache = new Map();
+    const out = { labels: [], work: [], power: [], names: [], skippedIso: false };
+    progressLogs.forEach(log => {
+        let work = 0, powerSum = 0, powerCount = 0, matched = false;
+        (log.exercises || []).forEach(ex => {
+            if ((ex.phase || 'work') !== 'work') return;
+            const g = groupsForExercise(ex.name, cache);
+            const v = (kind === 'region') ? g.region : g.muscle;
+            if (key === 'none' ? v !== null : v !== key) return;
+            if (ex.isIsometric || ex.type === 'isometric') { out.skippedIso = true; return; }
+            matched = true;
+            work += ex.totalWork || 0;
+            if (ex.totalPower != null) { powerSum += ex.totalPower; powerCount++; }
+        });
+        if (!matched) return;
+        out.labels.push(fmtDate(log.date));
+        out.work.push(+work.toFixed(1));
+        out.power.push(powerCount > 0 ? +(powerSum / powerCount).toFixed(2) : null);
+        out.names.push(log.workoutName || log.day || '');
+    });
+    return out;
+}
+
+function renderWorkoutChart(selection) {
     const canvas = document.getElementById('chart-workout');
     if (!canvas) return;
 
     const unit = isMetric() ? 'J' : 'ft-lbf';
     let fullLabels, fullWork, fullPower, fullNames;
+    let groupNote = '';
 
-    if (workoutName === '__total__') {
+    if (selection === '__total__') {
         // All workouts chronologically — each log entry is one data point
         const filtered = progressLogs.filter(log => log.workoutTotalWork != null);
         fullLabels = filtered.map(log => fmtDate(log.date));
         fullWork   = filtered.map(log => +(log.workoutTotalWork || 0).toFixed(1));
         fullPower  = filtered.map(log => log.workoutTotalPower != null ? +(log.workoutTotalPower).toFixed(2) : null);
         fullNames  = filtered.map(log => log.workoutName || log.day || '');
+    } else if (selection.startsWith('region:') || selection.startsWith('muscle:')) {
+        // Body-region or primary-muscle grouping across all workouts
+        const kind = selection.startsWith('region:') ? 'region' : 'muscle';
+        const d = buildGroupChartData(kind, selection.slice(kind.length + 1));
+        fullLabels = d.labels; fullWork = d.work; fullPower = d.power; fullNames = d.names;
+        if (d.labels.length === 0) groupNote = 'No Work/Power data for this group yet (isometric holds have no Work, so they are not counted).';
+        else if (d.skippedIso)     groupNote = 'Isometric holds in this group are not included — they have Tension Load, not Work/Power.';
     } else {
+        const workoutName = selection.startsWith('wo:') ? selection.slice(3) : selection;
         const filtered = progressLogs.filter(log =>
             (log.workoutName || log.day || '') === workoutName &&
             log.workoutTotalWork != null
@@ -4756,6 +4889,9 @@ function renderWorkoutChart(workoutName) {
     workoutChartPage = page;
     const labels = sliced.labels, workData = sliced.work, powerData = sliced.power;
     const workoutNamesForTooltip = sliced.names;
+
+    const noteEl = document.getElementById('chart-workout-note');
+    if (noteEl) noteEl.textContent = groupNote;
 
     const backBtn = document.getElementById('chart-workout-nav-back');
     const fwdBtn  = document.getElementById('chart-workout-nav-fwd');
@@ -5140,7 +5276,24 @@ function loadSettings() {
     }
     updateSettingsWeightLabel();
     updateSettingsHeightLabel();
+    populateMuscleSelect(document.getElementById('cl-muscle'));
     renderCustomLibraryList();
+}
+
+// Fill a <select> with the primary-muscle options (plus a blank "none").
+function populateMuscleSelect(selectEl, selected) {
+    if (!selectEl) return;
+    const cur = selected !== undefined ? selected : selectEl.value;
+    selectEl.innerHTML = '<option value="">— none —</option>' +
+        MUSCLE_GROUPS.map(m => `<option value="${m.key}">${escHtml(m.label)}</option>`).join('');
+    selectEl.value = cur || '';
+}
+
+// Edit a custom exercise's category / primary muscle from the Settings list.
+function updateCustomLibraryMeta(idx, field, value) {
+    const entry = loadCustomExercises()[idx];
+    if (!entry) return;
+    libraryUpdateCustomMeta(entry.name, { [field]: value });
 }
 
 // Render the list of existing custom exercises in the Settings panel
@@ -5161,12 +5314,24 @@ function renderCustomLibraryList() {
                 <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
                     <div style="min-width:0;">
                         <span style="font-size:14px;font-weight:600;color:#1c1c1e;">${escHtml(e.name)}</span>
-                        <span style="font-size:12px;color:#636366;margin-left:6px;">${e.category} · BW ${Math.round((e.bodyWeightPct||0)*100)}%${e.heightPct != null ? ` · H ${Math.round(e.heightPct*100)}%` : ''}</span>
+                        <span style="font-size:12px;color:#636366;margin-left:6px;">BW ${Math.round((e.bodyWeightPct||0)*100)}%${e.heightPct != null ? ` · H ${Math.round(e.heightPct*100)}%` : ''}</span>
                     </div>
                     <div style="display:flex;gap:4px;flex-shrink:0;">
                         <button class="icon-btn" title="Show/edit notes" onclick="toggleLibNotes('${noteId}')">ⓘ</button>
                         <button onclick="deleteCustomLibraryEntry('${escHtml(e.name)}')" style="background:#ff453a;color:#fff;font-size:12px;padding:4px 10px;border:none;border-radius:8px;margin:0;cursor:pointer;">✕</button>
                     </div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+                    <select onchange="updateCustomLibraryMeta(${idx}, 'category', this.value)" title="Body region"
+                        style="flex:1;min-width:110px;padding:6px;font-size:13px;border:1px solid #d1d1d6;border-radius:8px;background:#fff;color:#1c1c1e;">
+                        ${BODY_REGIONS.map(r => `<option value="${r.key}" ${e.category === r.key ? 'selected' : ''}>${escHtml(r.label)}</option>`).join('')}
+                        <option value="custom" ${BODY_REGIONS.some(r => r.key === e.category) ? '' : 'selected'}>Other / Custom</option>
+                    </select>
+                    <select onchange="updateCustomLibraryMeta(${idx}, 'muscle', this.value)" title="Primary muscle group"
+                        style="flex:1;min-width:110px;padding:6px;font-size:13px;border:1px solid #d1d1d6;border-radius:8px;background:#fff;color:#1c1c1e;">
+                        <option value="">Muscle: none</option>
+                        ${MUSCLE_GROUPS.map(m => `<option value="${m.key}" ${e.muscle === m.key ? 'selected' : ''}>${escHtml(m.label)}</option>`).join('')}
+                    </select>
                 </div>
                 <div id="${noteId}" style="display:none;margin-top:8px;">
                     <textarea id="${noteId}-ta" rows="2" placeholder="Add your own notes…"
@@ -5188,22 +5353,25 @@ function saveCustomLibraryFromSettings() {
     const bwRaw    = parseFloat(document.getElementById('cl-bwpct')?.value);
     const hRaw     = document.getElementById('cl-hpct')?.value;
     const unit     = document.getElementById('cl-unit')?.value  || 'reps';
+    const muscle   = document.getElementById('cl-muscle')?.value || '';
     const notesRaw = document.getElementById('cl-notes')?.value.trim() || '';
     const bwPct    = isNaN(bwRaw) ? 0 : Math.min(Math.max(bwRaw / 100, 0), 1);
     const hPct     = (hRaw !== '' && hRaw !== undefined && !isNaN(parseFloat(hRaw))) ? parseFloat(hRaw) / 100 : null;
 
-    libraryAddCustom({ name, category: cat, type, bodyWeightPct: bwPct, heightPct: hPct, distanceM: null, unit, notes: notesRaw || 'Custom exercise' });
+    libraryAddCustom({ name, category: cat, muscle, type, bodyWeightPct: bwPct, heightPct: hPct, distanceM: null, unit, notes: notesRaw || 'Custom exercise' });
     // Clear form
     document.getElementById('cl-name').value  = '';
     document.getElementById('cl-bwpct').value = '0';
     document.getElementById('cl-hpct').value  = '';
     document.getElementById('cl-notes').value = '';
+    const muscleEl = document.getElementById('cl-muscle');
+    if (muscleEl) muscleEl.value = '';
     alert(`✅ "${name}" added to your custom library!`);
     renderCustomLibraryList();
 }
 
 // ── CUSTOM EXERCISE LIBRARY BACKUP & RESTORE ─────────────────────
-const LIBRARY_CSV_HEADER = 'name,category,type,inputMode,bodyWeightPct,heightPct,distanceM,unit,notes';
+const LIBRARY_CSV_HEADER = 'name,category,muscle,type,inputMode,bodyWeightPct,heightPct,distanceM,unit,notes';
 
 function exportCustomLibraryCSV() {
     const custom = (typeof loadCustomExercises === 'function') ? loadCustomExercises() : [];
@@ -5216,6 +5384,7 @@ function exportCustomLibraryCSV() {
         rows.push([
             csvEscape(e.name),
             csvEscape(e.category || 'custom'),
+            csvEscape(e.muscle || ''),
             csvEscape(e.type || 'isotonic'),
             csvEscape(e.inputMode || ''),
             csvEscape(e.bodyWeightPct ?? 0),
@@ -5291,7 +5460,7 @@ function importCustomLibraryCSV(event) {
                 const cat  = validCats.includes(get(r, 'category')) ? get(r, 'category') : 'custom';
                 const bw   = num(get(r, 'bodyweightpct'));
                 const entry = {
-                    name, category: cat, type,
+                    name, category: cat, muscle: MUSCLE_GROUPS.some(m => m.key === get(r, 'muscle')) ? get(r, 'muscle') : '', type,
                     bodyWeightPct: bw === null ? 0 : Math.min(Math.max(bw, 0), 1),
                     heightPct: num(get(r, 'heightpct')),
                     distanceM: num(get(r, 'distancem')),
@@ -5439,14 +5608,6 @@ if ('serviceWorker' in navigator) {
         .then(reg => {
             swRegistration = reg;
             if (reg.waiting) setUpdateStatus('Update available — tap "Check for App Update" to apply.');
-            reg.addEventListener('updatefound', () => {
-                const newSW = reg.installing;
-                newSW.addEventListener('statechange', () => {
-                    if (newSW.state === 'installed' && navigator.serviceWorker.controller) {
-                        setUpdateStatus('Update available — tap "Check for App Update" to apply.');
-                    }
-                });
-            });
         })
         .catch(err => console.warn('Service Worker registration failed:', err));
 }

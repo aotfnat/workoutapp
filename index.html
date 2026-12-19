@@ -1,4 +1,7 @@
 <!-- index.html Workout App -->
+<!-- Version 11.6, SOC: Added the Primary Muscle Group select (#cl-muscle,
+     filled by populateMuscleSelect in app.js) to the Settings custom
+     exercise form. -->
 <!-- Version 11.4, SOC: Added Export/Import CSV buttons (.backup-row) and a
      hidden file input (#library-import-input) under the Custom Exercise
      Library list in Settings, wired to exportCustomLibraryCSV() /
@@ -184,6 +187,10 @@
                                 <option value="isometric">Isometric</option>
                             </select>
                         </div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:6px;">
+                        <label class="ex-form-label" style="color:#3a3a3c;">Primary Muscle Group <span class="ex-form-hint">(used for Progress-tab groupings)</span></label>
+                        <select id="cl-muscle" style="width:100%;padding:10px;font-size:14px;border:1px solid #d1d1d6;border-radius:10px;background:#fff;color:#1c1c1e;"></select>
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
                         <div style="flex:1;min-width:100px;">

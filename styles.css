@@ -1,5 +1,7 @@
 /* ── styles.css ── iPhone-optimised PWA ──────────────────────────── */
-/* Version 11.5; SOC: Removed the Plan tab's landscape side-to-side wobble:
+/* Version 11.6; SOC: Added .prog-chart-note (small caption under the
+   Progress group chart, hidden when empty).
+Version 11.5; SOC: Removed the Plan tab's landscape side-to-side wobble:
    .plan-header used fixed -16px side margins but landscape tab padding is
    14px, so it overhung the viewport by 2px per side — added a landscape
    override matching .tab-content h2, plus overflow-x: hidden /
@@ -2218,3 +2220,12 @@ body:has(#workout-section.active) #floating-menu-btn {
 /* ── Backup buttons inside the Settings form (Custom Library) ────── */
 .settings-form .backup-btn.export-btn { background: #5e5ce6; }
 .settings-form .backup-btn.import-btn { background: #ff9f0a; }
+
+/* ── Progress group chart caption (e.g. isometric exclusion note) ── */
+.prog-chart-note {
+    font-size: 12px;
+    color: #8e8e93;
+    line-height: 1.4;
+    padding: 0 14px 10px;
+}
+.prog-chart-note:empty { display: none; }

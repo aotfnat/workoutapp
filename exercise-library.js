@@ -1,4 +1,10 @@
 // exercise-library.js
+// Version 9.11
+// SOC: Added a primary-muscle `muscle` field to every built-in entry, plus
+// MUSCLE_GROUPS / BODY_REGIONS lists and libraryGroupsOf(name) so the
+// Progress tab can group Work/Power by body region (existing `category`) and
+// by primary muscle group. Custom entries may carry the same `muscle` field
+// (libraryUpdateCustomMeta edits category/muscle of a custom entry).
 // Version 9.10
 // SOC: Added Cardio/Watt (type: 'cardio', inputMode: 'watts') library
 // entries — Exercise Bike (Watts) and Rowing Erg (Watts) — for equipment
@@ -17,11 +23,43 @@
 //                   e.g. squat ≈ 0.50 means each rep travels half your standing height
 //                   null for distance-based or isometric exercises
 //   unit          – Default active-period unit: 'reps' | 'seconds' | 'meters'
+//   muscle        – Primary muscle group key (see MUSCLE_GROUPS below)
 //   notes         – Brief biomechanical note shown to the user
 //
 // To add a new exercise: append an object to EXERCISE_LIBRARY following the
 // same structure. The app will pick it up automatically on next load.
 // ─────────────────────────────────────────────────────────────────────────────
+
+// ── Grouping lists (used by the Progress tab charts and the custom-exercise forms) ──
+// BODY_REGIONS are the broad groupings and map 1:1 onto an entry's `category`.
+const BODY_REGIONS = [
+    { key: 'upper',    label: 'Upper Body' },
+    { key: 'lower',    label: 'Legs (Lower Body)' },
+    { key: 'core',     label: 'Core' },
+    { key: 'cardio',   label: 'Cardio' },
+    { key: 'full',     label: 'Full Body' },
+    { key: 'mobility', label: 'Mobility' }
+];
+
+// MUSCLE_GROUPS are the specific primary-muscle groupings (entry `muscle`).
+const MUSCLE_GROUPS = [
+    { key: 'chest',      label: 'Chest' },
+    { key: 'back',       label: 'Back' },
+    { key: 'shoulders',  label: 'Shoulders' },
+    { key: 'biceps',     label: 'Biceps' },
+    { key: 'triceps',    label: 'Triceps' },
+    { key: 'forearms',   label: 'Forearms' },
+    { key: 'abs',        label: 'Abs' },
+    { key: 'obliques',   label: 'Obliques' },
+    { key: 'lowerback',  label: 'Lower Back' },
+    { key: 'glutes',     label: 'Glutes' },
+    { key: 'quads',      label: 'Quads' },
+    { key: 'hamstrings', label: 'Hamstrings' },
+    { key: 'calves',     label: 'Calves' },
+    { key: 'hips',       label: 'Hips' },
+    { key: 'fullbody',   label: 'Full Body' },
+    { key: 'cardio',     label: 'Cardiovascular' }
+];
 
 const EXERCISE_LIBRARY = [
 
@@ -29,6 +67,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Push-Up',
         category: 'upper',
+        muscle: 'chest',
         type: 'isotonic',
         bodyWeightPct: 0.64,
         heightPct: 0.30,
@@ -38,6 +77,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Pull-Up',
         category: 'upper',
+        muscle: 'back',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.30,
@@ -47,6 +87,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Chin-Up',
         category: 'upper',
+        muscle: 'biceps',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.30,
@@ -56,6 +97,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Dip',
         category: 'upper',
+        muscle: 'triceps',
         type: 'isotonic',
         bodyWeightPct: 0.75,
         heightPct: 0.20,
@@ -65,6 +107,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Pike Push-Up',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.70,
         heightPct: 0.25,
@@ -74,6 +117,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Diamond Push-Up',
         category: 'upper',
+        muscle: 'triceps',
         type: 'isotonic',
         bodyWeightPct: 0.64,
         heightPct: 0.28,
@@ -83,6 +127,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Inverted Row',
         category: 'upper',
+        muscle: 'back',
         type: 'isotonic',
         bodyWeightPct: 0.70,
         heightPct: 0.20,
@@ -92,6 +137,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Bicep Curl',
         category: 'upper',
+        muscle: 'biceps',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.30,
@@ -101,6 +147,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Tricep Extension',
         category: 'upper',
+        muscle: 'triceps',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.28,
@@ -110,6 +157,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Overhead Press',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.38,
@@ -119,6 +167,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Lateral Raise',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.18,
@@ -128,6 +177,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Bent-Over Row',
         category: 'upper',
+        muscle: 'back',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.20,
@@ -137,6 +187,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Chest Fly',
         category: 'upper',
+        muscle: 'chest',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.22,
@@ -148,6 +199,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Squat',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.50,
@@ -157,6 +209,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Goblet Squat',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.50,
@@ -166,6 +219,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Bulgarian Split Squat',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 0.85,
         heightPct: 0.40,
@@ -175,6 +229,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Lunge',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.40,
@@ -184,6 +239,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Step-Up',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.20,
@@ -193,6 +249,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Deadlift',
         category: 'lower',
+        muscle: 'hamstrings',
         type: 'isotonic',
         bodyWeightPct: 0.05,
         heightPct: 0.50,
@@ -202,6 +259,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Romanian Deadlift',
         category: 'lower',
+        muscle: 'hamstrings',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.40,
@@ -211,6 +269,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Leg Press',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.40,
@@ -220,6 +279,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Calf Raise',
         category: 'lower',
+        muscle: 'calves',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.05,
@@ -229,6 +289,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Hip Thrust',
         category: 'lower',
+        muscle: 'glutes',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.18,
@@ -238,6 +299,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Glute Bridge',
         category: 'lower',
+        muscle: 'glutes',
         type: 'isotonic',
         bodyWeightPct: 0.50,
         heightPct: 0.15,
@@ -247,6 +309,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Box Jump',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.25,
@@ -256,6 +319,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Jump Squat',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.55,
@@ -267,6 +331,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Plank',
         category: 'core',
+        muscle: 'abs',
         type: 'isometric',
         bodyWeightPct: 0.64,
         heightPct: null,
@@ -276,6 +341,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Side Plank',
         category: 'core',
+        muscle: 'obliques',
         type: 'isometric',
         bodyWeightPct: 0.55,
         heightPct: null,
@@ -285,6 +351,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Dead Bug Hold',
         category: 'core',
+        muscle: 'abs',
         type: 'isometric',
         bodyWeightPct: 0.30,
         heightPct: null,
@@ -294,6 +361,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Hollow Body Hold',
         category: 'core',
+        muscle: 'abs',
         type: 'isometric',
         bodyWeightPct: 0.50,
         heightPct: null,
@@ -303,6 +371,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Crunch',
         category: 'core',
+        muscle: 'abs',
         type: 'isotonic',
         bodyWeightPct: 0.20,
         heightPct: 0.10,
@@ -312,6 +381,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Sit-Up',
         category: 'core',
+        muscle: 'abs',
         type: 'isotonic',
         bodyWeightPct: 0.35,
         heightPct: 0.20,
@@ -321,6 +391,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Leg Raise',
         category: 'core',
+        muscle: 'abs',
         type: 'isotonic',
         bodyWeightPct: 0.20,
         heightPct: 0.22,
@@ -330,6 +401,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Russian Twist',
         category: 'core',
+        muscle: 'obliques',
         type: 'isotonic',
         bodyWeightPct: 0.20,
         heightPct: 0.10,
@@ -339,6 +411,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Mountain Climber',
         category: 'core',
+        muscle: 'abs',
         type: 'isotonic',
         bodyWeightPct: 0.64,
         heightPct: 0.15,
@@ -348,6 +421,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Ab Wheel Rollout',
         category: 'core',
+        muscle: 'abs',
         type: 'isotonic',
         bodyWeightPct: 0.60,
         heightPct: 0.35,
@@ -359,6 +433,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Burpee',
         category: 'full',
+        muscle: 'fullbody',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.90,
@@ -368,6 +443,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Thruster',
         category: 'full',
+        muscle: 'fullbody',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.88,
@@ -377,6 +453,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Kettlebell Swing',
         category: 'full',
+        muscle: 'glutes',
         type: 'isotonic',
         bodyWeightPct: 0.05,
         heightPct: 0.50,
@@ -386,6 +463,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Clean',
         category: 'full',
+        muscle: 'fullbody',
         type: 'isotonic',
         bodyWeightPct: 0.05,
         heightPct: 0.60,
@@ -395,6 +473,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Snatch',
         category: 'full',
+        muscle: 'fullbody',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.95,
@@ -406,6 +485,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Running',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: null,
@@ -415,6 +495,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Walking',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: null,
@@ -424,6 +505,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Cycling',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 0.80,
         heightPct: null,
@@ -433,6 +515,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Rowing (Erg)',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: null,
@@ -442,6 +525,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Exercise Bike (Watts)',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'cardio',
         inputMode: 'watts',
         bodyWeightPct: 0.00,
@@ -452,6 +536,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Rowing Erg (Watts)',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'cardio',
         inputMode: 'watts',
         bodyWeightPct: 0.00,
@@ -462,6 +547,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Jump Rope',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.05,
@@ -471,6 +557,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Jumping Jack',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.08,
@@ -480,6 +567,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'High Knees',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.12,
@@ -489,6 +577,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Box Step (Cardio)',
         category: 'cardio',
+        muscle: 'cardio',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.20,
@@ -500,6 +589,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Decline Push-Up',
         category: 'upper',
+        muscle: 'chest',
         type: 'isotonic',
         bodyWeightPct: 0.70,
         heightPct: 0.30,
@@ -509,6 +599,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Bench Press',
         category: 'upper',
+        muscle: 'chest',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.25,
@@ -518,6 +609,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Incline Bench Press',
         category: 'upper',
+        muscle: 'chest',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.25,
@@ -527,6 +619,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Decline Bench Press',
         category: 'upper',
+        muscle: 'chest',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.22,
@@ -536,6 +629,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Shoulder Press',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.38,
@@ -545,6 +639,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Push Press',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.05,
         heightPct: 0.55,
@@ -554,6 +649,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Face Pull',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.15,
@@ -563,6 +659,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Reverse Fly',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.18,
@@ -572,6 +669,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Back Fly',
         category: 'upper',
+        muscle: 'back',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.18,
@@ -581,6 +679,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Lateral Shoulder Raise',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.18,
@@ -590,6 +689,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Shoulder T',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.20,
@@ -599,6 +699,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Shoulder W',
         category: 'upper',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.00,
         heightPct: 0.18,
@@ -610,6 +711,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Front Squat',
         category: 'lower',
+        muscle: 'quads',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.50,
@@ -621,6 +723,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Dead Bug',
         category: 'core',
+        muscle: 'abs',
         type: 'isotonic',
         bodyWeightPct: 0.30,
         heightPct: 0.20,
@@ -630,6 +733,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Torso Twist',
         category: 'core',
+        muscle: 'obliques',
         type: 'isotonic',
         bodyWeightPct: 0.20,
         heightPct: 0.12,
@@ -641,6 +745,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Leg Swing',
         category: 'mobility',
+        muscle: 'hips',
         type: 'isotonic',
         bodyWeightPct: 0.30,
         heightPct: 0.35,
@@ -650,6 +755,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Dynamic Arm Swing',
         category: 'mobility',
+        muscle: 'shoulders',
         type: 'isotonic',
         bodyWeightPct: 0.05,
         heightPct: 0.25,
@@ -659,6 +765,7 @@ const EXERCISE_LIBRARY = [
     {
         name: 'Wall Ball Shot',
         category: 'full',
+        muscle: 'fullbody',
         type: 'isotonic',
         bodyWeightPct: 1.00,
         heightPct: 0.90,
@@ -735,6 +842,34 @@ function libraryUpdateCustomNotes(name, notes) {
     custom[idx] = { ...custom[idx], notes };
     saveCustomExercises(custom);
     return true;
+}
+
+/**
+ * Update the grouping fields of an existing custom exercise by name
+ * (case-insensitive). `changes` may hold { category, muscle }.
+ * Returns true if updated, false if not found.
+ */
+function libraryUpdateCustomMeta(name, changes) {
+    const q = name.trim().toLowerCase();
+    const custom = loadCustomExercises();
+    const idx = custom.findIndex(e => e.name.toLowerCase() === q);
+    if (idx < 0) return false;
+    custom[idx] = { ...custom[idx], ...changes };
+    saveCustomExercises(custom);
+    return true;
+}
+
+/**
+ * Resolve an exercise name to its { region, muscle } grouping keys using the
+ * combined library. Either value is null when the exercise isn't in the
+ * library (or a custom entry has no region/muscle assigned).
+ */
+function libraryGroupsOf(name) {
+    const entry = libraryFind(String(name || ''));
+    if (!entry) return { region: null, muscle: null };
+    const region = BODY_REGIONS.some(r => r.key === entry.category) ? entry.category : null;
+    const muscle = MUSCLE_GROUPS.some(m => m.key === entry.muscle) ? entry.muscle : null;
+    return { region, muscle };
 }
 
 // ── Library lookup helpers ────────────────────────────────────────────────────
