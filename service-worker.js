@@ -1,4 +1,6 @@
 // service-worker.js
+// Version 11.8 — Cache bump to pick up app.js and index.html (distance-exercise
+// Work model, Power guards, Work/time Power, Recalculate History button)
 // Version 11.7 — Cache bump to pick up app.js, index.html and styles.css
 // (Progress Top button, app-wide zoom / horizontal-scroll lock)
 // Version 11.6 — Cache bump to pick up app.js, index.html and exercise-library.js
@@ -14,7 +16,7 @@
 // Version 11.2.1 — Cache bump to pick up app.js (restart-from-review,
 // cancel-from-review, superset-member library search)
 
-const CACHE_NAME = 'fitness-app-v11.7';
+const CACHE_NAME = 'fitness-app-v11.8';
 
 const BASE = self.location.pathname.replace(/\/service-worker\.js$/, '');
 const urlsToCache = [

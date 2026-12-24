@@ -1,4 +1,22 @@
 // app.js
+//Version 11.8
+//SOC: Work/Power model changes (from the progress-log audit).
+//     (1) Distance exercises (isotonic, unit = meters: Running, Walking,
+//     legacy Rowing/Elliptical/Bike) no longer use body weight x horizontal
+//     distance, which put running at ~3,000 W against ~170 W for the same
+//     effort logged in watts mode. Work now = cost-of-transport x load
+//     (BW x BW% + added weight) x distance, with ~1.05 J/kg/m for running
+//     blending down to ~0.52 J/kg/m for walking (by pace), i.e. the ACSM
+//     net oxygen cost at 25% efficiency, so it lands in the same range as
+//     watts-mode machines. (2) Power guards: a set with no recorded time, an
+//     implausibly short time (< 0.5 s/rep, > 12 m/s) or a watts-mode set with
+//     0 W is left out of Power; its Work still counts, except a distance set
+//     with no usable time, which is treated as not performed. (3) Power is now
+//     total Work / total active time (exercise, workout and group-chart level)
+//     instead of an average of averages. Logged exercises also store
+//     powerWork / powerSec. (4) New Progress-tab "Recalculate History" button
+//     re-runs every stored log through the new model (downloads a CSV backup
+//     first).
 //Version 11.7
 //SOC: (1) Progress tab: a floating "↑ Top" button appears in the upper
 //     right once the charts have scrolled out of view, and smooth-scrolls
@@ -266,55 +284,97 @@ function calcDistMeters(ex, distInput) {
     return d * 3.28084;                   // metres → feet for imperial display
 }
 
+// ── v11.8 model constants ───────────────────────────────────────
+const J_TO_FTLBF          = 0.737562;
+const MIN_SEC_PER_REP     = 0.5;    // faster than this per rep = accidental tap / bad timer
+const MAX_PLAUSIBLE_MS    = 12;     // m/s; faster than the 100 m world record = bad timer
+// Net metabolic cost of locomotion (ACSM: 0.2 ml O2/kg/m running, 0.1 walking
+// at ~20.9 J/ml) x 25% mechanical efficiency, in joules per kg per metre.
+const LOCO_RUN_J_PER_KG_M  = 4.184 * 0.25;
+const LOCO_WALK_J_PER_KG_M = 2.092 * 0.25;
+const LOCO_WALK_FULL_MS    = 1.67;  // at/below this pace: walking cost
+const LOCO_RUN_FULL_MS     = 2.23;  // at/above this pace: running cost (blend between)
+
+// Distance-based body-moving exercises (Running, Walking, legacy Rowing /
+// Elliptical / Bike entries logged by distance). Watts-mode cardio is not
+// included — it uses the console watts directly.
+function isLocomotionEx(ex) {
+    return ex.type !== 'isometric' && ex.type !== 'cardio' && ex.unit === 'meters';
+}
+
+function locomotionJPerKgM(speedMs) {
+    const f = Math.min(1, Math.max(0, (speedMs - LOCO_WALK_FULL_MS) / (LOCO_RUN_FULL_MS - LOCO_WALK_FULL_MS)));
+    return LOCO_WALK_J_PER_KG_M + (LOCO_RUN_J_PER_KG_M - LOCO_WALK_J_PER_KG_M) * f;
+}
+
 // Main per-set calculation.
-// Returns { workJ: number|null, powerW: number|null, tensionLoad: number|null }
+// Returns { workJ, powerW, tensionLoad, timingReliable }
 // workJ / powerW are in J (metric) or ft-lbf (imperial).
 // tensionLoad is in N·s (metric) or lbf·s (imperial).
+// powerW is null — and timingReliable false — whenever the set's time can't
+// be trusted (none recorded, implausibly short, 0 W in watts mode); callers
+// still add workJ to Work but leave such sets out of Power.
 function calcSetMetrics(ex, addedWeight, repsOrDist, setTimeSec) {
+    const dur = setTimeSec || 0;
+
     // Cardio/Watt watts-mode: the user logs average watts straight from
     // the equipment console, which already accounts for body weight and
     // resistance — Work = watts × time, Power = watts. This bypasses the
-    // force/distance model entirely (Force would always be 0 here since
-    // bodyWeightPct is forced to 0 for this mode, which previously made
-    // Work always compute to 0/null instead of using the logged watts).
+    // force/distance model entirely.
     if (ex.type === 'cardio' && ex.inputMode === 'watts') {
         const watts  = repsOrDist || 0;   // repsOrDist carries the logged watts value
-        const dur    = setTimeSec || 0;
         const joules = watts * dur;
         // Watts (J/s) is unit-agnostic; convert to ft-lbf(/s) for imperial
-        // display the same way the rest of the app converts J → ft-lbf.
-        const workJ  = isMetric() ? joules : joules * 0.737562;
-        const powerW = dur > 0 ? (isMetric() ? watts : watts * 0.737562) : null;
-        return { workJ, powerW, tensionLoad: null };
+        const workJ  = isMetric() ? joules : joules * J_TO_FTLBF;
+        const reliable = dur > 0 && watts > 0;
+        const powerW = reliable ? (isMetric() ? watts : watts * J_TO_FTLBF) : null;
+        return { workJ, powerW, tensionLoad: null, timingReliable: reliable };
+    }
+
+    // Distance exercises: cost-of-transport model (see constants above).
+    // Laterality does not apply. A distance set with no usable time can't be
+    // verified as performed, so it earns no Work.
+    if (isLocomotionEx(ex)) {
+        const distM = repsOrDist || ex.distanceM || ex.target || 0;
+        const speed = dur > 0 ? distM / dur : 0;
+        if (!(dur > 0) || speed > MAX_PLAUSIBLE_MS) {
+            return { workJ: 0, powerW: null, tensionLoad: null, timingReliable: false };
+        }
+        const bw     = getUserWeightInWorkingUnit() || 0;
+        const load   = bw * (ex.bodyWeightPct || 0) + (addedWeight || 0);
+        const massKg = isMetric() ? load : load * 0.45359237;
+        const joules = locomotionJPerKgM(speed) * massKg * distM;
+        const workJ  = isMetric() ? joules : joules * J_TO_FTLBF;
+        return { workJ, powerW: workJ / dur, tensionLoad: null, timingReliable: true };
     }
 
     const force = calcForce(ex, addedWeight);
 
     if (ex.type === 'isometric') {
-        const dur = setTimeSec || ex.target || 0;
-        return { workJ: null, powerW: null, tensionLoad: force * dur };
+        return { workJ: null, powerW: null, tensionLoad: force * (dur || ex.target || 0), timingReliable: false };
     }
 
-    let dist = 0;
-    if (ex.unit === 'meters') {
-        dist = calcDistMeters(ex, repsOrDist);
-    } else {
-        // rep-based or timed-isotonic (repsOrDist = number of reps)
-        const distPerRep = calcDistPerRep(ex);
-        if (distPerRep === null) return { workJ: null, powerW: null, tensionLoad: null };
-        dist = (repsOrDist || 0) * distPerRep;
-    }
+    // rep-based or timed-isotonic (repsOrDist = number of reps)
+    const distPerRep = calcDistPerRep(ex);
+    if (distPerRep === null) return { workJ: null, powerW: null, tensionLoad: null, timingReliable: false };
+    const reps = repsOrDist || 0;
+    const workJ = force * reps * distPerRep;
 
-    const workJ = force * dist;
-    const powerW = (setTimeSec && setTimeSec > 0) ? workJ / setTimeSec : null;
-    return { workJ, powerW, tensionLoad: null };
+    let reliable = dur > 0;
+    if (reliable && ex.unit === 'reps') {
+        // Unilateral reps are per side, so the physical rep count doubles.
+        const physReps = reps * lateralityMultiplier(ex);
+        reliable = physReps > 0 && (dur / physReps) >= MIN_SEC_PER_REP;
+    }
+    return { workJ, powerW: reliable ? workJ / dur : null, tensionLoad: null, timingReliable: reliable };
 }
 
 // Convenience: calculate work from a completed exercise object (all sets summed).
-// Returns { totalWork, totalPower, totalTensionLoad, isIsometric }
+// Returns { totalWork, totalPower, totalTension, isIsometric, powerWork, powerSec }
+// totalPower = powerWork / powerSec: Work and time summed over the sets whose
+// timing is reliable (so it equals total Work / total active time).
 function calcExerciseTotals(ex) {
-    let totalWork = 0, totalPower = 0, totalTension = 0;
-    let powerCount = 0;
+    let totalWork = 0, totalTension = 0, powerWork = 0, powerSec = 0;
     const isIso = ex.type === 'isometric';
     const isCardioWattsEx = ex.type === 'cardio' && ex.inputMode === 'watts';
 
@@ -325,9 +385,7 @@ function calcExerciseTotals(ex) {
         if (!isIso) {
             // Cardio/Watt always uses the logged watts value, regardless of
             // whether the exercise is timed (seconds/minutes) or has a
-            // distance target (meters) — previously the meters case fell
-            // through to the distance branch below and ignored the watts
-            // value entirely.
+            // distance target (meters).
             if (isCardioWattsEx)            repsOrDist = (ex.userInputs || [])[i] || 0;
             else if (ex.unit === 'reps')    repsOrDist = ex.target || 0;
             else if (ex.unit === 'meters')  repsOrDist = ex.distanceM || ex.target || 0;
@@ -338,16 +396,39 @@ function calcExerciseTotals(ex) {
             totalTension += m.tensionLoad || 0;
         } else {
             totalWork += m.workJ || 0;
-            if (m.powerW !== null) { totalPower += m.powerW; powerCount++; }
+            if (m.timingReliable && m.workJ != null) { powerWork += m.workJ; powerSec += setTimeSec; }
         }
     }
 
     return {
         totalWork:    isIso ? null        : totalWork,
-        totalPower:   isIso ? null        : (powerCount > 0 ? totalPower / powerCount : null),
+        totalPower:   isIso ? null        : (powerSec > 0 ? powerWork / powerSec : null),
         totalTension: isIso ? totalTension : null,
-        isIsometric:  isIso
+        isIsometric:  isIso,
+        powerWork:    isIso ? 0 : powerWork,
+        powerSec:     isIso ? 0 : powerSec
     };
+}
+
+// Work and active seconds behind an exercise's Power. Logs saved by v11.8+
+// store powerWork/powerSec; older logs (or CSV imports) are reconstructed
+// from totalWork and totalPower.
+function exercisePowerBasis(ex) {
+    if (ex.isIsometric || ex.type === 'isometric') return { work: 0, sec: 0 };
+    if (ex.powerWork != null && ex.powerSec != null) return { work: ex.powerWork, sec: ex.powerSec };
+    if (ex.totalWork > 0 && ex.totalPower > 0) return { work: ex.totalWork, sec: ex.totalWork / ex.totalPower };
+    return { work: 0, sec: 0 };
+}
+
+// Workout Power = total Work / total active time across Work-phase exercises.
+function workoutPowerOf(exercises) {
+    let w = 0, sec = 0;
+    (exercises || []).forEach(ex => {
+        if ((ex.phase || 'work') !== 'work') return;
+        const b = exercisePowerBasis(ex);
+        w += b.work; sec += b.sec;
+    });
+    return sec > 0 ? w / sec : null;
 }
 
 // ── HUD running total (display only) ─────────────────────────────
@@ -3668,8 +3749,8 @@ function completeWorkout(silent = false) {
     // ── Phase 4: calculate per-exercise Work/Power and store in log ──
     // Only Work-phase exercises count toward workout totals.
     let workoutTotalWork   = 0;
-    let workoutTotalPower  = 0;
-    let workoutPowerCount  = 0;
+    let workoutPowerWork   = 0;
+    let workoutPowerSec    = 0;
 
     // Superset/circuit containers hold their real per-exercise data on
     // .members[] — flatten those into individual logged entries (tagged
@@ -3682,10 +3763,8 @@ function completeWorkout(silent = false) {
             const totals = calcExerciseTotals(ex);
             if (ex.phase === 'work' && !totals.isIsometric) {
                 workoutTotalWork  += totals.totalWork  || 0;
-                if (totals.totalPower !== null) {
-                    workoutTotalPower += totals.totalPower;
-                    workoutPowerCount++;
-                }
+                workoutPowerWork  += totals.powerWork;
+                workoutPowerSec   += totals.powerSec;
             }
             loggedExercises.push({
                 ...ex,
@@ -3693,7 +3772,9 @@ function completeWorkout(silent = false) {
                 totalWork:    totals.totalWork,
                 totalPower:   totals.totalPower,
                 totalTension: totals.totalTension,
-                isIsometric:  totals.isIsometric
+                isIsometric:  totals.isIsometric,
+                powerWork:    totals.powerWork,
+                powerSec:     totals.powerSec
             });
         });
     });
@@ -3707,7 +3788,7 @@ function completeWorkout(silent = false) {
         weightUnit:       userSettings.weightUnit,
         heightUnit:       userSettings.heightUnit,
         workoutTotalWork: workoutTotalWork,
-        workoutTotalPower: workoutPowerCount > 0 ? workoutTotalPower / workoutPowerCount : null
+        workoutTotalPower: workoutPowerSec > 0 ? workoutPowerWork / workoutPowerSec : null
     });
     localStorage.setItem('progressLogs', JSON.stringify(progressLogs));
 
@@ -4500,6 +4581,45 @@ if (window.matchMedia) {
     }
 }
 
+// Re-runs every stored log through the current Work/Power model (v11.8:
+// cost-of-transport distance model, power guards, Work / active-time Power).
+// Uses the current body weight / height, so logs saved in a different unit
+// system than the current settings are skipped. A CSV backup downloads first.
+function recalculateAllHistory() {
+    const w = parseFloat(userSettings.weight), h = parseFloat(userSettings.height);
+    if (!(w > 0) || !(h > 0)) {
+        alert('Enter your body weight and height in Settings first — the recalculation needs them.');
+        return;
+    }
+    if (!progressLogs.length) { alert('There is no history to recalculate.'); return; }
+    if (!confirm(`Recalculate Work and Power for all ${progressLogs.length} logged workouts using the new model?\n\n` +
+                 'A backup CSV of your current history will download first. ' +
+                 'Running/distance Work and every Power value will change.')) return;
+
+    exportProgressCSV();   // backup of the pre-recalculation history
+
+    let done = 0, skipped = 0;
+    progressLogs.forEach(log => {
+        if ((log.weightUnit && log.weightUnit !== userSettings.weightUnit) ||
+            (log.heightUnit && log.heightUnit !== userSettings.heightUnit)) { skipped++; return; }
+        let totalWork = 0;
+        log.exercises = (log.exercises || []).map(ex => {
+            const t = calcExerciseTotals(ex);
+            if ((ex.phase || 'work') === 'work' && !t.isIsometric) totalWork += t.totalWork || 0;
+            return { ...ex,
+                totalWork: t.totalWork, totalPower: t.totalPower, totalTension: t.totalTension,
+                isIsometric: t.isIsometric, powerWork: t.powerWork, powerSec: t.powerSec };
+        });
+        log.workoutTotalWork  = totalWork;
+        log.workoutTotalPower = workoutPowerOf(log.exercises);
+        done++;
+    });
+    localStorage.setItem('progressLogs', JSON.stringify(progressLogs));
+    loadProgress();
+    alert(`Recalculated ${done} workout${done === 1 ? '' : 's'}` +
+          (skipped ? `; skipped ${skipped} saved in a different unit system.` : '.'));
+}
+
 function loadProgress() {
     renderProgressLog();
     renderProgressCharts();
@@ -4688,24 +4808,20 @@ function logEditModalSave() {
             totalWork:    totals.totalWork,
             totalPower:   totals.totalPower,
             totalTension: totals.totalTension,
-            isIsometric:  totals.isIsometric
+            isIsometric:  totals.isIsometric,
+            powerWork:    totals.powerWork,
+            powerSec:     totals.powerSec
         };
     });
 
-    let workoutTotalWork = 0, workoutTotalPower = 0, powerCount = 0;
+    let workoutTotalWork = 0;
     updatedExercises.forEach(ex => {
-        if (ex.phase === 'work' && !ex.isIsometric) {
-            workoutTotalWork += ex.totalWork || 0;
-            if (ex.totalPower !== null && ex.totalPower !== undefined) {
-                workoutTotalPower += ex.totalPower;
-                powerCount++;
-            }
-        }
+        if (ex.phase === 'work' && !ex.isIsometric) workoutTotalWork += ex.totalWork || 0;
     });
 
     log.exercises         = updatedExercises;
     log.workoutTotalWork  = workoutTotalWork;
-    log.workoutTotalPower = powerCount > 0 ? workoutTotalPower / powerCount : null;
+    log.workoutTotalPower = workoutPowerOf(updatedExercises);
 
     localStorage.setItem('progressLogs', JSON.stringify(progressLogs));
     closeLogEditModal();
@@ -4830,14 +4946,14 @@ function scanProgressGroups() {
 
 // One data point per logged session that included at least one matching
 // non-isometric Work exercise: Work = sum of those exercises' work, Power =
-// mean of their average powers (same convention as the workout totals).
+// their total Work / total active time (same convention as the workout totals).
 // Isometric holds have Tension Load rather than Work/Power, so they're left
 // out (flagged via skippedIso so the chart can say so).
 function buildGroupChartData(kind, key) {
     const cache = new Map();
     const out = { labels: [], work: [], power: [], names: [], skippedIso: false };
     progressLogs.forEach(log => {
-        let work = 0, powerSum = 0, powerCount = 0, matched = false;
+        let work = 0, pWork = 0, pSec = 0, matched = false;
         (log.exercises || []).forEach(ex => {
             if ((ex.phase || 'work') !== 'work') return;
             const g = groupsForExercise(ex.name, cache);
@@ -4846,12 +4962,12 @@ function buildGroupChartData(kind, key) {
             if (ex.isIsometric || ex.type === 'isometric') { out.skippedIso = true; return; }
             matched = true;
             work += ex.totalWork || 0;
-            if (ex.totalPower != null) { powerSum += ex.totalPower; powerCount++; }
+            { const b = exercisePowerBasis(ex); pWork += b.work; pSec += b.sec; }
         });
         if (!matched) return;
         out.labels.push(fmtDate(log.date));
         out.work.push(+work.toFixed(1));
-        out.power.push(powerCount > 0 ? +(powerSum / powerCount).toFixed(2) : null);
+        out.power.push(pSec > 0 ? +(pWork / pSec).toFixed(2) : null);
         out.names.push(log.workoutName || log.day || '');
     });
     return out;

@@ -1,4 +1,6 @@
 <!-- index.html Workout App -->
+<!-- Version 11.8, SOC: Added the "Recalculate History" button
+     (recalculateAllHistory) under the Progress tab's backup buttons. -->
 <!-- Version 11.7, SOC: Viewport meta now locks scale (maximum-scale=1,
      user-scalable=no) so no tab can be pinch/double-tap/focus zoomed; added
      the floating #progress-top-btn to the Progress tab. -->
@@ -114,6 +116,9 @@
             <div class="backup-row">
                 <button class="backup-btn export-btn" onclick="exportProgressCSV()">📤 Export to CSV</button>
                 <button class="backup-btn import-btn" onclick="document.getElementById('progress-import-input').click()">📥 Import CSV</button>
+            </div>
+            <div class="backup-row">
+                <button class="backup-btn" onclick="recalculateAllHistory()">🔄 Recalculate History (new Work/Power model)</button>
             </div>
             <input type="file" id="progress-import-input" accept=".csv" style="display:none" onchange="importProgressCSV(event)">
             <!-- Two stacked Work/Power charts -->
